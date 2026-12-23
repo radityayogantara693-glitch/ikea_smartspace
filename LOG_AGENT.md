@@ -419,3 +419,19 @@ Menata ulang logika penempatan di `lib/local-compositing.ts` agar furnitur tidak
 - Uji set KALLAX + DYVLINGE + BESTÅ + LACK Meja Samping (Ruang Tamu Modern, upload foto): keempatnya `status: ready`, `staged = [KALLAX-02, BESTA-01, DYVLINGE-01, LACK-02]`, `unplaced = []`; visual: DYVLINGE kiri-depan menghadap tengah, LACK samping tepat di sisi kursi, KALLAX & BESTÅ rapi di zona media dengan jeda; skala belakang lebih kecil; contact shadow tampak; JPEG ±411 KB tersimpan di `room-layouts`.
 - Uji `active_sku`:STRANDMON-01 → STRANDMON masuk daftar staged; active_sku LACK-01 → LACK-01 masuk staged; semua `status: ready` dan URL di `room-layouts`.
 - Playwright: tanpa upload → panel tidak muncul, endpoint tidak dipanggil, Before/After "Tata Letak Ruangan" tetap tampil; dengan upload → panel **Foto Ruangan + Furnitur IKEA** menampilkan **Hasil Penataan Ruangan** / **Hasil Penataan AI (Visualisasi)**, gambar asli & hasil `200`, daftar pill furnitur tampil, snapshot `fallback: true`, reload memulihkan tanpa panggilan baru, tanpa page error; `/recommend?result=...` menghasilkan `ready` dan gambar tampil normal.
+
+## 2026-12-23 — Perbaikan error "Proyek ruangan tidak ditemukan" pada deployment Vercel (fallback konteks snapshot)
+
+### Root cause
+Deployment Vercel terdeteksi memakai `store_backend: local` (env Supabase tidak terbaca di Vercel; `.env.local` memang tidak ter-commit). `LocalStore` di Vercel bersifat in-memory per instance serverless, sehingga project yang dibuat `/api/recommend` di instance A tidak ditemukan saat `/api/room-visualization` mengenai instance B → 404 "Proyek ruangan tidak ditemukan." dan panel foto gagal.
+
+### Perubahan
+- **`app/api/room-visualization/route.ts`** — bila `store.getProject(projectId)` null, route menerima konteks snapshot `{ room, skus, room_photo_url }`; server memvalidasi ulang room policy (`normalizeRoomType`/`getRoomPolicy`), geometri (`parseRoomInput`/`runFitCheck`), anggaran, `product_types`, serta menghitung ulang kandidat eligible via `buildLocalRecommendations` terhadap katalog + clearance rules. Hanya SKU eligible (maks. 4, `active_sku` diprioritaskan) yang di-composite dengan `compositeRoomPhotoLocally`; tanpa konteks valid tetap 404. `photo_url` data URL dari upload lokal Vercel didukung `loadRoomPhotoImage`, hasil tetap disimpan via `saveAiRoomVisualization` (ke `room-layouts` bila Supabase aktif, inline data URL bila tidak).
+- **`components/ai-room-visualization.tsx`** — menyimpan `fallbackContext` di ref; bila request pertama mendapat 404, otomatis mengulang sekali dengan `{ room, skus, room_photo_url }`. Tidak memicu request berulang saat render/klik produk.
+- **`components/recommend-results.tsx`** — meneruskan `fallbackContext` dari `data.room`, daftar `fitItems` (SKU), dan `room.layout_image_url`.
+- **`AGENTS.md`, `README.md`** — dokumentasi fallback konteks snapshot serverless dan pengingat konfigurasi env Supabase di Vercel.
+
+### Verifikasi
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` — lulus; `npm run build` — lulus.
+- Uji API dengan `project_id` acak yang tidak ada di store + konteks ruangan/SKU/foto: `200`, `status: ready`, `fallback: true`, `model: local-compositing-v1`; 4 produk KALLAX/BESTÅ/DYVLINGE/LACK-02 ditata; `image_url` di bucket `room-layouts`; SKU lintas ruangan/tidak dikenal tersaring; tanpa konteks tetap `404`.
+- Uji Playwright simulasi instance berbeda: snapshot projectId diganti UUID acak lalu buka `/recommend?result=<acak>` → request pertama `404`, retry dengan konteks `200`; panel **Foto Ruangan + Furnitur IKEA** menampilkan **Hasil Penataan Ruangan**, 2 gambar termuat, daftar furnitur tampil, Before/After tetap ada, tanpa page error.

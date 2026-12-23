@@ -1,15 +1,28 @@
 import { NextResponse } from "next/server";
+import { parseRoomInput, runFitCheck } from "@/lib/fit-check";
 import { compositeRoomPhotoLocally } from "@/lib/local-compositing";
-import { getRoomPolicy, isRecommendationEligible } from "@/lib/room-categories";
+import { normalizeProductTypes } from "@/lib/product-types";
+import { getRoomPolicy, isRecommendationEligible, normalizeRoomType } from "@/lib/room-categories";
+import { buildLocalRecommendations } from "@/lib/scoring";
 import { getStore, type DataStore, type RecommendationVisualizationPatch } from "@/lib/store";
 import { loadRoomPhotoImage, saveAiRoomVisualization } from "@/lib/upload";
-import type { RoomRecommendation } from "@/lib/types";
+import type { RecommendationItem, RoomProfile, RoomRecommendation } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function num(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim() !== "") return Number(value.replace(",", ".").trim());
+  return NaN;
+}
 
 interface AiVisualizationResponse {
   ok: boolean;
@@ -71,47 +84,129 @@ export async function POST(request: Request) {
   try {
     const store = await getStore();
     const project = await store.getProject(projectId);
-    if (!project) {
-      return NextResponse.json({ error: "Proyek ruangan tidak ditemukan." }, { status: 404 });
-    }
-
-    const photoUrl =
-      typeof project.room.layout_image_url === "string" ? project.room.layout_image_url.trim() : "";
-    if (!photoUrl) {
-      const payload: AiVisualizationResponse = {
-        ok: true,
-        status: "skipped",
-        room_photo_url: null,
-        image_url: null,
-        products: [],
-        message: "Tidak ada foto ruangan yang diunggah; visualisasi foto AI tidak dijalankan.",
-      };
-      return NextResponse.json(payload);
-    }
-
-    let recommendation: RoomRecommendation | null = null;
-    if (project.recommendation_id) {
-      recommendation = await store.getRecommendation(project.recommendation_id);
-    }
-    if (!recommendation) {
-      recommendation = (await store.listRecommendationsByProject(project.id))[0] ?? null;
-    }
-
-    const policy = getRoomPolicy(project.room.room_type);
-    const eligibleAll = (recommendation?.recommendations ?? []).filter((item) => {
-      if (!isRecommendationEligible(item) || item.room_allowed === false) return false;
-      return !policy || policy.allowedCategories.includes(item.category);
-    });
-    // Sinkron dengan "Tata Letak Ruangan": bila active_sku eligible, letakkan
-    // di urutan pertama agar ikut tahap compositing yang sama dengan Before/After.
     const activeSku = typeof body.active_sku === "string" ? body.active_sku.trim().toUpperCase() : "";
-    let eligible = eligibleAll.slice(0, 4);
-    if (activeSku) {
-      const activeIndex = eligibleAll.findIndex((item) => item.sku.toUpperCase() === activeSku);
-      if (activeIndex >= 0) {
-        const active = eligibleAll[activeIndex];
-        eligible = [active, ...eligibleAll.filter((_, index) => index !== activeIndex)].slice(0, 4);
+    let photoUrl = "";
+    let roomForComposite: RoomProfile | null = null;
+    let eligible: RecommendationItem[] = [];
+
+    if (project) {
+      photoUrl = typeof project.room.layout_image_url === "string" ? project.room.layout_image_url.trim() : "";
+      if (!photoUrl) {
+        const payload: AiVisualizationResponse = {
+          ok: true,
+          status: "skipped",
+          room_photo_url: null,
+          image_url: null,
+          products: [],
+          message: "Tidak ada foto ruangan yang diunggah; visualisasi foto AI tidak dijalankan.",
+        };
+        return NextResponse.json(payload);
       }
+
+      let recommendation: RoomRecommendation | null = null;
+      if (project.recommendation_id) {
+        recommendation = await store.getRecommendation(project.recommendation_id);
+      }
+      if (!recommendation) {
+        recommendation = (await store.listRecommendationsByProject(project.id))[0] ?? null;
+      }
+
+      const policy = getRoomPolicy(project.room.room_type);
+      const eligibleAll = (recommendation?.recommendations ?? []).filter((item) => {
+        if (!isRecommendationEligible(item) || item.room_allowed === false) return false;
+        return !policy || policy.allowedCategories.includes(item.category);
+      });
+      // Sinkron dengan "Tata Letak Ruangan": bila active_sku eligible, letakkan
+      // di urutan pertama agar ikut tahap compositing yang sama dengan Before/After.
+      eligible = eligibleAll.slice(0, 4);
+      if (activeSku) {
+        const activeIndex = eligibleAll.findIndex((item) => item.sku.toUpperCase() === activeSku);
+        if (activeIndex >= 0) {
+          const active = eligibleAll[activeIndex];
+          eligible = [active, ...eligibleAll.filter((_, index) => index !== activeIndex)].slice(0, 4);
+        }
+      }
+      roomForComposite = project.room;
+    } else {
+      // Fallback untuk deployment serverless dengan store lokal in-memory:
+      // project bisa berada di instance lain / sudah hilang, sehingga klien
+      // mengirim konteks ruangan + SKU + foto dari snapshot. Server tetap
+      // memvalidasi ulang room policy, fitEngine, anggaran, dan jenis produk
+      // terhadap katalog + aturan clearance sebelum menata.
+      const fallbackPhoto = str(body.room_photo_url);
+      const roomRaw =
+        body.room && typeof body.room === "object" && !Array.isArray(body.room)
+          ? (body.room as Record<string, unknown>)
+          : null;
+      if (!fallbackPhoto || !roomRaw) {
+        return NextResponse.json({ error: "Proyek ruangan tidak ditemukan." }, { status: 404 });
+      }
+
+      const input = parseRoomInput(roomRaw);
+      const normalized = normalizeRoomType(roomRaw.room_type);
+      if (!input.ok || !input.value || !normalized) {
+        return NextResponse.json(
+          { error: "Data ruangan untuk visualisasi tidak valid.", errors: input.errors ?? {} },
+          { status: 422 },
+        );
+      }
+      const policy = getRoomPolicy(normalized);
+      if (!policy) {
+        return NextResponse.json({ error: "Jenis ruangan tidak dikenal." }, { status: 422 });
+      }
+      const budgetVal = num(roomRaw.budget_idr);
+      const budgetIdr = Number.isFinite(budgetVal) && budgetVal > 0 ? budgetVal : 0;
+      const productTypes = normalizeProductTypes(roomRaw.product_types ?? body.product_types);
+      const fallbackRoom: RoomProfile = {
+        ...input.value,
+        name: str(roomRaw.name) || "Ruangan",
+        room_type: policy.roomType,
+        style: str(roomRaw.style) || "Scandinavian",
+        budget_idr: budgetIdr,
+        categories: [],
+        product_types: productTypes,
+      };
+
+      const [products, rules] = await Promise.all([store.listProducts(), store.listRules()]);
+      if (products.length === 0) {
+        return NextResponse.json({ error: "Katalog furnitur masih kosong." }, { status: 409 });
+      }
+      const fitCheckFallback = runFitCheck(input.value);
+      const local = buildLocalRecommendations(products, rules, fallbackRoom, fitCheckFallback);
+      const eligibleBySku = new Map<string, RecommendationItem>();
+      for (const item of local.recommendations) {
+        if (isRecommendationEligible(item) && item.room_allowed !== false) {
+          eligibleBySku.set(item.sku.toUpperCase(), item);
+        }
+      }
+
+      const requestedRaw = Array.isArray(body.skus)
+        ? body.skus.slice(0, 30).map((entry) => str(entry).toUpperCase()).filter(Boolean)
+        : [];
+      const ordered: RecommendationItem[] = [];
+      const seenSkus = new Set<string>();
+      const pushSku = (sku: string) => {
+        if (!sku || seenSkus.has(sku) || ordered.length >= 4) return;
+        const item = eligibleBySku.get(sku);
+        if (!item) return;
+        seenSkus.add(sku);
+        ordered.push(item);
+      };
+      if (activeSku) pushSku(activeSku);
+      for (const sku of requestedRaw) pushSku(sku);
+      eligible = ordered;
+      if (eligible.length === 0) {
+        return NextResponse.json(
+          { error: "Tidak ada furnitur eligible yang bisa ditata pada foto ruangan." },
+          { status: 422 },
+        );
+      }
+      photoUrl = fallbackPhoto;
+      roomForComposite = fallbackRoom;
+    }
+
+    if (!roomForComposite) {
+      return NextResponse.json({ error: "Proyek ruangan tidak ditemukan." }, { status: 404 });
     }
 
     const fail = async (message: string): Promise<NextResponse> => {
@@ -173,7 +268,7 @@ export async function POST(request: Request) {
     try {
       composited = await compositeRoomPhotoLocally({
         photo,
-        room: { height_cm: project.room.height_cm },
+        room: { height_cm: roomForComposite.height_cm },
         products: productInputs,
       });
     } catch (error) {

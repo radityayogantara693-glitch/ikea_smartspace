@@ -20,11 +20,33 @@ interface AiVisualizationPayload {
 type StagedProduct = { sku: string; name: string };
 type UnplacedProduct = { sku: string; name: string; reason?: string };
 
+export interface FallbackVisualizationContext {
+  room: {
+    name?: string;
+    room_type: string;
+    style?: string;
+    length_cm: number;
+    width_cm: number;
+    height_cm: number;
+    clearance_cm: number;
+    budget_idr?: number;
+    categories?: string[];
+    product_types?: string[];
+  };
+  skus: string[];
+  room_photo_url: string;
+}
+
 export interface AiRoomVisualizationProps {
   projectId: string;
   roomPhotoUrl: string;
   /** Active SKU from "Tata Letak Ruangan"; prioritized once for the sync. */
   activeSku?: string;
+  /**
+   * Self-contained snapshot sent only if the project is not found on this
+   * serverless instance (in-memory local store); the server re-validates it.
+   */
+  fallbackContext?: FallbackVisualizationContext;
   products: Array<{ sku: string; name: string }>;
   /** Restored from session snapshot so reloads do not re-run the image model. */
   savedImageUrl?: string;
@@ -54,6 +76,7 @@ export function AiRoomVisualization({
   projectId,
   roomPhotoUrl,
   activeSku,
+  fallbackContext,
   products,
   savedImageUrl,
   savedFallback = false,
@@ -73,6 +96,7 @@ export function AiRoomVisualization({
   const [attempt, setAttempt] = useState(0);
   const onReadyRef = useRef(onReady);
   const activeSkuRef = useRef(activeSku);
+  const fallbackContextRef = useRef(fallbackContext);
 
   useEffect(() => {
     onReadyRef.current = onReady;
@@ -80,6 +104,9 @@ export function AiRoomVisualization({
   useEffect(() => {
     activeSkuRef.current = activeSku;
   }, [activeSku]);
+  useEffect(() => {
+    fallbackContextRef.current = fallbackContext;
+  }, [fallbackContext]);
 
   useEffect(() => {
     if (!visualizationReady) return;
@@ -104,12 +131,31 @@ export function AiRoomVisualization({
 
     (async () => {
       try {
-        const response = await fetch("/api/room-visualization", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ project_id: projectId, active_sku: activeSkuRef.current || undefined }),
-          signal: controller.signal,
-        });
+        const postVisualization = (includeContext: boolean) => {
+          const requestBody: Record<string, unknown> = {
+            project_id: projectId,
+            active_sku: activeSkuRef.current || undefined,
+          };
+          if (includeContext && fallbackContextRef.current) {
+            requestBody.room = fallbackContextRef.current.room;
+            requestBody.skus = fallbackContextRef.current.skus;
+            requestBody.room_photo_url = fallbackContextRef.current.room_photo_url;
+          }
+          return fetch("/api/room-visualization", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          });
+        };
+
+        let response = await postVisualization(false);
+        // Serverless + local in-memory store: project bisa dibuat di instance
+        // lain. Ulangi sekali dengan konteks snapshot agar server bisa
+        // memvalidasi ulang dan tetap menjalankan compositing lokal.
+        if (response.status === 404 && fallbackContextRef.current) {
+          response = await postVisualization(true);
+        }
         const payload = (await response.json().catch(() => ({}))) as AiVisualizationPayload;
         if (!alive) return;
 

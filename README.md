@@ -116,6 +116,9 @@ Lihat `.env.example`.
 
 Tanpa Supabase di Vercel, data hanya bertahan di memori instance; konfigurasikan Supabase untuk deployment nyata.
 
+> **Catatan deploy Vercel:** `.env.local` tidak ikut ter-commit. Tanpa environment Supabase di Vercel, aplikasi memakai LocalStore in-memory per instance serverless. Sebagai jaring pengaman, `POST /api/room-visualization` dapat menerima konteks snapshot `{ room, skus, room_photo_url }` saat project tidak ditemukan di instance tersebut dan tetap memvalidasi ulang terhadap katalog/aturan sebelum compositing lokal. Tetap konfigurasikan env Supabase di Vercel agar project, foto (`room-photos`), dan hasil (`room-layouts`) tersimpan permanen lintas instance.
+
+
 ---
 
 ## AI Provider (opsional)

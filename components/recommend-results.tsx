@@ -245,6 +245,25 @@ export function RecommendResults({
               projectId={data.projectId}
               roomPhotoUrl={room.layout_image_url}
               activeSku={activeItem?.sku}
+              fallbackContext={{
+                room: {
+                  name: room.name,
+                  room_type: room.room_type,
+                  style: room.style,
+                  length_cm: room.length_cm,
+                  width_cm: room.width_cm,
+                  height_cm: room.height_cm,
+                  clearance_cm: room.clearance_cm,
+                  budget_idr: room.budget_idr,
+                  categories: room.categories,
+                  product_types: room.product_types ?? [],
+                },
+                skus: [
+                  ...(activeItem ? [activeItem.sku] : []),
+                  ...fitItems.filter((item) => item.sku !== activeItem?.sku).map((item) => item.sku),
+                ],
+                room_photo_url: room.layout_image_url,
+              }}
               products={fitItems.slice(0, 4).map((item) => ({ sku: item.sku, name: item.name }))}
               savedImageUrl={initialVisualization?.ai_photo_url}
               savedFallback={initialVisualization?.ai_photo_fallback}
