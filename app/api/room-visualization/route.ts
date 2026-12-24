@@ -98,7 +98,7 @@ export async function POST(request: Request) {
           room_photo_url: null,
           image_url: null,
           products: [],
-          message: "Tidak ada foto ruangan yang diunggah; visualisasi foto AI tidak dijalankan.",
+          message: "Tidak ada foto ruangan yang diunggah; visualisasi produk tidak dijalankan.",
         };
         return NextResponse.json(payload);
       }
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
       eligible = ordered;
       if (eligible.length === 0) {
         return NextResponse.json(
-          { error: "Tidak ada furnitur eligible yang bisa ditata pada foto ruangan." },
+          { error: "Tidak ada produk eligible yang bisa divisualisasikan ke foto ruangan." },
           { status: 422 },
         );
       }
@@ -238,7 +238,7 @@ export async function POST(request: Request) {
         room_photo_url: photoUrl,
         image_url: null,
         products: [],
-        message: "Belum ada furnitur eligible yang bisa ditambahkan ke foto ruangan.",
+        message: "Belum ada produk eligible yang bisa divisualisasikan ke foto ruangan.",
       };
       return NextResponse.json(payload);
     }
@@ -262,7 +262,7 @@ export async function POST(request: Request) {
       height_cm: item.height_cm,
     }));
 
-    // Jalur upload foto: compositing/penataan 2D lokal sepenuhnya.
+    // Jalur upload foto: compositing 2D lokal sepenuhnya.
     // API image-Gemini sengaja tidak dipanggil di sini.
     let composited: Awaited<ReturnType<typeof compositeRoomPhotoLocally>>;
     try {
@@ -273,15 +273,15 @@ export async function POST(request: Request) {
       });
     } catch (error) {
       console.error(
-        "[api/room-visualization] Penataan lokal gagal:",
+        "[api/room-visualization] Visualisasi produk lokal gagal:",
         error instanceof Error ? error.message : error,
       );
-      return fail("Penataan furnitur lokal gagal menyiapkan gambar. Coba lagi beberapa saat lagi.");
+      return fail("Visualisasi produk lokal gagal menyiapkan gambar. Coba lagi beberapa saat lagi.");
     }
 
     const saved = await saveAiRoomVisualization(composited.buffer, composited.mime);
     if (!saved?.url) {
-      return fail("Hasil penataan lokal gagal disimpan ke penyimpanan. Coba lagi.");
+      return fail("Gambar pratinjau produk gagal disimpan ke penyimpanan. Coba lagi.");
     }
 
     await patchLog(store, projectId, {
@@ -304,7 +304,8 @@ export async function POST(request: Request) {
       unplaced_products: composited.unplaced,
       model: "local-compositing-v1",
       fallback: true,
-      message: `Furnitur IKEA ditata di lantai ruangan dengan compositing 2D lokal (${composited.used.length} furnitur).`,
+      message:
+        "Produk IKEA divisualisasikan secara lokal (2D) ke dalam foto ruangan. Hasil merupakan ilustrasi penempatan produk, bukan tata letak akhir.",
     };
     return NextResponse.json(payload);
   } catch (error) {

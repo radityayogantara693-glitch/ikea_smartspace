@@ -435,3 +435,19 @@ Deployment Vercel terdeteksi memakai `store_backend: local` (env Supabase tidak 
 - `tsc --noEmit --noUnusedLocals --noUnusedParameters` — lulus; `npm run build` — lulus.
 - Uji API dengan `project_id` acak yang tidak ada di store + konteks ruangan/SKU/foto: `200`, `status: ready`, `fallback: true`, `model: local-compositing-v1`; 4 produk KALLAX/BESTÅ/DYVLINGE/LACK-02 ditata; `image_url` di bucket `room-layouts`; SKU lintas ruangan/tidak dikenal tersaring; tanpa konteks tetap `404`.
 - Uji Playwright simulasi instance berbeda: snapshot projectId diganti UUID acak lalu buka `/recommend?result=<acak>` → request pertama `404`, retry dengan konteks `200`; panel **Foto Ruangan + Furnitur IKEA** menampilkan **Hasil Penataan Ruangan**, 2 gambar termuat, daftar furnitur tampil, Before/After tetap ada, tanpa page error.
+
+## 2026-12-24 — Pembaruan copywriting panel AI Room Visualization (compositing 2D, bukan penataan 3D)
+
+### Perubahan (copy only, tanpa mengubah logika compositing/CSS/ukuran gambar)
+- **`components/ai-room-visualization.tsx`**
+  - Badge gambar kanan menjadi **Pratinjau Produk di Ruangan**.
+  - Caption gambar kanan menjadi **Simulasi Produk pada Foto Ruangan**.
+  - Subteks di bawah daftar produk menjadi **"Produk IKEA divisualisasikan secara lokal (2D) ke dalam foto ruangan. Hasil merupakan ilustrasi penempatan produk, bukan tata letak akhir."**
+  - Loading: "Memvisualisasikan produk IKEA ke dalam foto ruangan…"; aria-label/alt/tooltip/legend disesuaikan (tidak ada lagi istilah "Hasil Penataan").
+- **`app/api/room-visualization/route.ts`** — pesan respons sukses memakai teks keterangan baru; pesan error/skip memakai istilah "visualisasi produk" (tanpa "Hasil Penataan").
+- **`README.md`, `AGENTS.md`** — referensi label panel diperbarui ke istilah baru. Log historis di `LOG_AGENT.md` dibiarkan sebagai catatan versi sebelumnya.
+
+### Verifikasi
+- `tsc --noEmit --noUnusedLocals --noUnusedParameters` — lulus; `npm run build` — lulus.
+- Pencarian teks UI (`components`, `app`): tidak ada lagi "Hasil Penataan Ruangan", "Hasil Penataan AI (Visualisasi)", maupun "Hasil Komposit".
+- Playwright upload/reload: badge **Pratinjau Produk di Ruangan**, caption **Simulasi Produk pada Foto Ruangan**, subteks baru tampil; gambar asli & hasil tetap termuat; Before/After tetap tampil; reload memulihkan dari snapshot tanpa panggilan endpoint baru; tanpa page error.

@@ -202,8 +202,15 @@ export function AiRoomVisualization({
 
   const shownProducts = products.slice(0, 4);
 
+  const visualizationNote =
+    "Produk IKEA divisualisasikan secara lokal (2D) ke dalam foto ruangan. Hasil merupakan ilustrasi penempatan produk, bukan tata letak akhir.";
+
   return (
-    <section className="ss-ai-photo-panel" aria-labelledby="ai-photo-title">
+    <section
+      className="ss-ai-photo-panel"
+      aria-labelledby="ai-photo-title"
+      data-visualization-mode={fallback ? "local-2d" : "ai"}
+    >
       <div className="ss-ai-photo-head">
         <div>
           <span className="ss-eyebrow">
@@ -225,11 +232,11 @@ export function AiRoomVisualization({
           <span className="ss-ai-photo-loading-icon" aria-hidden="true">
             <LoaderCircle size={20} className="animate-spin" />
           </span>
-          <p className="ss-ai-photo-loading-title">AI sedang menata furnitur di lantai ruangan…</p>
+          <p className="ss-ai-photo-loading-title">Memvisualisasikan produk IKEA ke dalam foto ruangan…</p>
           <p className="meta">
             {shownProducts.length > 0
-              ? `Menempatkan ${shownProducts.map((item) => item.name).join(", ")}.`
-              : "Menyesuaikan furnitur pilihan dengan ruangan Anda."}
+              ? `Memvisualisasikan ${shownProducts.map((item) => item.name).join(", ")} ke dalam foto ruangan.`
+              : "Menyesuaikan produk pilihan dengan foto ruangan Anda."}
           </p>
         </div>
       ) : null}
@@ -250,26 +257,22 @@ export function AiRoomVisualization({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={imageUrl}
-                  alt="Hasil penataan ruangan AI dengan furnitur IKEA di lantai ruangan"
+                  alt="Pratinjau produk IKEA yang divisualisasikan ke dalam foto ruangan"
                   title={
                     stagedProducts.length > 0
-                      ? `Furnitur di foto ini: ${stagedProducts.map((item) => item.name).join(", ")}`
+                      ? `Produk di foto ini: ${stagedProducts.map((item) => item.name).join(", ")}`
                       : undefined
                   }
                   loading="lazy"
                 />
-                <span className="ss-ai-photo-tag is-ai">
-                  {fallback ? "Hasil Penataan Ruangan" : "Hasil Penataan AI"}
-                </span>
+                <span className="ss-ai-photo-tag is-ai">Pratinjau Produk di Ruangan</span>
               </div>
-              <figcaption className="ss-ai-photo-caption">
-                {fallback ? "Hasil Penataan AI (Visualisasi)" : "Furnitur IKEA ditambahkan AI"}
-              </figcaption>
+              <figcaption className="ss-ai-photo-caption">Simulasi Produk pada Foto Ruangan</figcaption>
             </figure>
           </div>
 
-          <div className="ss-ai-photo-legend" aria-label="Furnitur yang ditata di foto ruangan">
-            <p className="ss-ai-photo-legend-title">Furnitur di foto ini</p>
+          <div className="ss-ai-photo-legend" aria-label="Produk yang divisualisasikan di foto ruangan">
+            <p className="ss-ai-photo-legend-title">Produk di foto ini</p>
             {stagedProducts.length > 0 ? (
               <ul className="ss-ai-photo-legend-list">
                 {stagedProducts.map((item) => (
@@ -280,7 +283,7 @@ export function AiRoomVisualization({
                 ))}
               </ul>
             ) : (
-              <p className="ss-ai-photo-legend-empty">Furnitur ditata langsung di lantai ruangan.</p>
+              <p className="ss-ai-photo-legend-empty">Produk IKEA divisualisasikan ke dalam foto ruangan.</p>
             )}
             {unplacedProducts.length > 0 ? (
               <p className="ss-ai-photo-unplaced">
@@ -291,16 +294,13 @@ export function AiRoomVisualization({
           </div>
 
           <div className="ss-ai-photo-actions">
-            <p className="ss-ai-photo-note">
-              {message || `AI menambahkan ${shownProducts.length} furnitur IKEA ke foto Anda.`} Hasil bersifat ilustrasi
-              visual.
-            </p>
+            <p className="ss-ai-photo-note">{visualizationNote}</p>
             <a
               className="ss-text-link"
               href={imageUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Buka hasil foto AI di tab baru"
+              aria-label="Buka gambar pratinjau produk di tab baru"
             >
               Buka gambar <ExternalLink size={14} aria-hidden="true" />
             </a>
@@ -312,7 +312,7 @@ export function AiRoomVisualization({
         <div className="ss-ai-photo-fallback" role="status">
           <div className="alert alert-error">
             <AlertCircle size={17} aria-hidden="true" />
-            <span>{message || "Visualisasi foto AI belum tersedia."}</span>
+            <span>{message || "Visualisasi produk pada foto ruangan belum tersedia."}</span>
           </div>
           {status === "failed" ? (
             <button
